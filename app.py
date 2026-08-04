@@ -170,6 +170,51 @@ def delete_from_watchlist(symbol):
     return jsonify({"symbol": symbol, "deleted": True})
 
 
+@app.route("/watchlist/news", methods=["GET"])
+def get_watchlist_news():
+    """
+    Fetch news for all stocks in the current user's watchlist.
+    Returns a dict mapping symbol -> list of news articles.
+    """
+    ensure_watchlist_table()
+    email = _current_user_email()
+    
+    # Get all symbols from the user's watchlist
+    rows = lakebase.run_query(
+        f"SELECT symbol FROM {WATCHLIST_TABLE_NAME} WHERE email = %s",
+        (email,),
+    )
+    
+    if not rows:
+        return jsonify({})
+    
+    client = MassiveClient()
+    news_by_symbol = {}
+    
+    # Fetch news for each symbol (limit 3 articles per stock)
+    for row in rows:
+        symbol = row["symbol"]
+        try:
+            news_data = client.get_ticker_news(symbol, limit=3)
+            # Extract news items from the response
+            news_items = news_data.get("results", [])
+            # Simplify the response to just the fields we need
+            news_by_symbol[symbol] = [
+                {
+                    "title": item.get("title", ""),
+                    "publisher": item.get("publisher", {}).get("name", "Unknown"),
+                    "published_utc": item.get("published_utc", ""),
+                    "article_url": item.get("article_url", ""),
+                }
+                for item in news_items[:3]  # Ensure max 3 items
+            ]
+        except Exception as e:
+            logger.warning(f"Failed to fetch news for {symbol}: {e}")
+            news_by_symbol[symbol] = []
+    
+    return jsonify(news_by_symbol)
+
+
 @app.route("/watchlist", methods=["POST"])
 def add_to_watchlist():
     """
