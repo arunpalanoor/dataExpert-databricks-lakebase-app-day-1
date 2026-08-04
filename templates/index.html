@@ -192,6 +192,72 @@
       color: #a0aec0;
     }
     
+    .news-btn {
+      margin-top: 0;
+      padding: 6px 16px;
+      background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      box-shadow: 0 2px 8px rgba(79, 172, 254, 0.3);
+    }
+    
+    .news-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(79, 172, 254, 0.4);
+    }
+    
+    .news-row {
+      background: #f7fafc;
+    }
+    
+    .news-content {
+      padding: 16px;
+    }
+    
+    .news-item {
+      background: white;
+      padding: 12px;
+      margin-bottom: 8px;
+      border-radius: 6px;
+      border-left: 3px solid #667eea;
+    }
+    
+    .news-item:last-child {
+      margin-bottom: 0;
+    }
+    
+    .news-title {
+      font-weight: 600;
+      color: #2d3748;
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+    
+    .news-title a {
+      color: #667eea;
+      text-decoration: none;
+    }
+    
+    .news-title a:hover {
+      text-decoration: underline;
+    }
+    
+    .news-meta {
+      font-size: 12px;
+      color: #718096;
+    }
+    
+    .no-news {
+      color: #a0aec0;
+      font-style: italic;
+      font-size: 13px;
+    }
+    
     @media (max-width: 768px) {
       body { padding: 20px 10px; }
       .container { border-radius: 12px; }
@@ -229,6 +295,7 @@
               <th>Email</th>
               <th>Latest Price</th>
               <th>Updated</th>
+              <th>News</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -242,6 +309,7 @@
     const form = document.getElementById("stock-form");
     const resultEl = document.getElementById("result");
     const watchlistBody = document.getElementById("watchlist-body");
+    let newsData = {};
 
     async function loadWatchlist() {
       try {
@@ -254,17 +322,30 @@
         watchlistBody.innerHTML = "";
         if (data.length === 0) {
           const tr = document.createElement("tr");
-          tr.innerHTML = '<td colspan="5" class="empty-state">📊 Your watchlist is empty. Add a stock to get started!</td>';
+          tr.innerHTML = '<td colspan="6" class="empty-state">📊 Your watchlist is empty. Add a stock to get started!</td>';
           watchlistBody.appendChild(tr);
         } else {
+          // Fetch news for all stocks
+          await loadNews();
+          
           data.forEach((row) => {
-            const tr = document.createElement("tr");
             const price = row.latest_price !== null && row.latest_price !== undefined
               ? "$" + Number(row.latest_price).toFixed(2)
               : "-";
             const updated = row.updated_at ? new Date(row.updated_at).toLocaleString() : "-";
-            tr.innerHTML = `<td><strong>${row.symbol}</strong></td><td>${row.email || "-"}</td><td><strong>${price}</strong></td><td>${updated}</td><td><button class="delete-btn" data-symbol="${row.symbol}">Delete</button></td>`;
+            
+            // Main row
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td><strong>${row.symbol}</strong></td><td>${row.email || "-"}</td><td><strong>${price}</strong></td><td>${updated}</td><td><button class="news-btn" data-symbol="${row.symbol}">📰 News</button></td><td><button class="delete-btn" data-symbol="${row.symbol}">Delete</button></td>`;
             watchlistBody.appendChild(tr);
+            
+            // News row (hidden by default)
+            const newsRow = document.createElement("tr");
+            newsRow.className = "news-row";
+            newsRow.style.display = "none";
+            newsRow.setAttribute("data-news-row", row.symbol);
+            newsRow.innerHTML = `<td colspan="6" class="news-content"></td>`;
+            watchlistBody.appendChild(newsRow);
           });
         }
       } catch (err) {
@@ -314,12 +395,54 @@
       }
     }
 
+    async function loadNews() {
+      try {
+        const resp = await fetch("/watchlist/news");
+        const data = await resp.json();
+        if (resp.ok) {
+          newsData = data;
+        }
+      } catch (err) {
+        console.error("Failed to load news:", err);
+        newsData = {};
+      }
+    }
+
+    function toggleNews(symbol) {
+      const newsRow = document.querySelector(`[data-news-row="${symbol}"]`);
+      if (!newsRow) return;
+      
+      const isVisible = newsRow.style.display !== "none";
+      
+      if (isVisible) {
+        newsRow.style.display = "none";
+      } else {
+        const newsContent = newsRow.querySelector(".news-content");
+        const symbolNews = newsData[symbol] || [];
+        
+        if (symbolNews.length === 0) {
+          newsContent.innerHTML = '<p class="no-news">No recent news available for this stock.</p>';
+        } else {
+          newsContent.innerHTML = symbolNews.map(item => `
+            <div class="news-item">
+              <div class="news-title"><a href="${item.article_url}" target="_blank">${item.title}</a></div>
+              <div class="news-meta">${item.publisher} • ${new Date(item.published_utc).toLocaleDateString()}</div>
+            </div>
+          `).join("");
+        }
+        newsRow.style.display = "table-row";
+      }
+    }
+
     watchlistBody.addEventListener("click", (e) => {
       if (e.target.classList.contains("delete-btn")) {
         const symbol = e.target.dataset.symbol;
         if (confirm("Are you sure you want to delete " + symbol + " from your watchlist?")) {
           deleteStock(symbol);
         }
+      } else if (e.target.classList.contains("news-btn")) {
+        const symbol = e.target.dataset.symbol;
+        toggleNews(symbol);
       }
     });
 
